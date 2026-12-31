@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<!--
+  INTERACTIVE 2D ELECTRONIC-VIBRATIONAL (2DEV) SPECTRUM: SIMULATED DATA
+  Works on its own, with no other files.
+
+  Stage 1 (first few ps): peaks start tilted, because molecules excited at different
+          electronic frequencies also have different vibrational frequencies.
+          The tilt fades as that memory is lost.
+  Stage 2 (longer times): the excited state decays and the product grows in.
+          Averaging the 2D map over excitation frequency gives the transient IR spectrum.
+
+  The peaks and lifetimes are the same as in transient-map.html.
+  If you change them there, change them here too.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2DEV explorer</title>
+<style>
+  :root { --text:#1f2a30; --muted:#5b6970; --time:#0b6070; --wave:#8a4200; --low:#4b3fa8; --high:#b0207a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#fff; color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  #app { max-width:1000px; margin:0 auto; padding:16px; }
+  .note { margin:0 0 12px; color:var(--muted); }
+  .stages { display:flex; flex-wrap:wrap; gap:8px; }
+  .explain { margin:12px 0 16px; min-height:69px; max-width:75ch; }
+  .grid { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:18px 24px; }
+  .label { margin:0; min-height:24px; font-weight:600; }
+  canvas { display:block; width:100%; }
+  #map { height:350px; cursor:ns-resize; touch-action:none; }
+  #side { height:230px; cursor:ew-resize; touch-action:pan-y; }
+  #spec { height:350px; cursor:ns-resize; touch-action:pan-y; }
+  .controls { align-self:center; }
+  .controls label { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; margin:4px 0 14px; }
+  #timeSlider { accent-color:var(--time); } #waveSlider { accent-color:var(--wave); }
+  button { font:inherit; padding:7px 14px; border:1px solid #8b989e; border-radius:4px; background:#fff; color:var(--text); cursor:pointer; }
+  button:hover { background:#edf3f4; }
+  button[aria-pressed=true] { background:var(--time); border-color:var(--time); color:#fff; }
+  :focus-visible { outline:2px solid var(--time); outline-offset:2px; }
+  @media (max-width:640px) { .grid { grid-template-columns:minmax(0,1fr); } #map{height:330px} #spec{height:330px} .explain{min-height:115px} }
+</style>
+</head>
+<body>
+<div id="app">
+  <p class="note">Simulated 2D electronic–vibrational data, for illustration.</p>
+  <div class="stages">
+    <button id="stage1">1. Lineshape: first 5 ps</button>
+    <button id="stage2">2. Populations: 5 ps to 3 ns</button>
+  </div>
+  <p class="explain" id="explain"></p>
+  <div class="grid">
+    <div><p class="label" id="mapLabel"></p><canvas id="map" role="img" aria-label="2D map of signal against electronic excitation frequency and vibrational probe frequency"></canvas></div>
+    <div><p class="label" id="specLabel"></p><canvas id="spec" role="img" aria-label="Spectrum at the selected waiting time"></canvas></div>
+    <div><p class="label" id="sideLabel" style="color:var(--wave)"></p><canvas id="side" role="img" aria-label="Change over waiting time at the selected probe frequency"></canvas></div>
+    <div class="controls">
+      <label for="timeSlider"><span>Waiting time</span><b id="timeOut" style="color:var(--time)"></b></label>
+      <input type="range" id="timeSlider" min="0" max="1" step="0.005">
+      <label for="waveSlider"><span>ω₃/2πc</span><b id="waveOut" style="color:var(--wave)"></b></label>
+      <input type="range" id="waveSlider" step="1">
+      <button id="play">Play both stages</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- SETTINGS: the part you'll want to edit ---------- */
+const PEAKS = [
+  // center and width (full width at half maximum) in cm⁻¹; height in ΔT/T %
+  // tilt: electronic-vibrational correlation at time zero, from -0.95 to 0.95 (0 = no tilt)
+  { center: 1655, width: 11, height:  0.50, type: "bleach",  tilt: 0.80 },
+  { center: 1592, width: 10, height:  0.30, type: "bleach",  tilt: 0.65 },
+  { center: 1508, width:  8, height:  0.36, type: "bleach",  tilt: 0.50 },
+  { center: 1621, width: 12, height: -0.42, type: "excited", tilt: 0.70 },
+  { center: 1564, width: 13, height: -0.24, type: "excited", tilt: 0.55 },
+  { center: 1441, width: 12, height: -0.18, type: "excited", tilt: 0.45 },
+  { center: 1636, width: 10, height: -0.50, type: "product", tilt: 0 },
+  { center: 1538, width: 10, height: -0.36, type: "product", tilt: 0 },
+  { center: 1474, width:  9, height: -0.26, type: "product", tilt: 0 }
+];
+const DYNAMICS = { memory: 1.2, lifetime: 85, cooling: 8, yield: 0.6 };   // ps, ps, ps, fraction
+const EXCITATION = { center: 15500, width: 700, from: 14800, to: 16200 }; // electronic (ω₁) axis, cm⁻¹
+const SLICES = [15200, 15800];                                            // ω₁ of the two slices in stage 1
+const STAGES = {
+  1: { probe: [1570, 1690], start: 1655, time: u => 0.1 + 4.9 * u, seconds: 6,
+       text: "Molecules excited at different electronic frequencies (ω₁) start out with different vibrational frequencies (ω₃), so the peaks are tilted. As their surroundings rearrange, that memory fades and the peaks straighten." },
+  2: { probe: [1400, 1700], start: 1636, time: u => 5 * 600 ** u, seconds: 7,
+       text: "The tilt is gone, so what changes now is how much of each species there is. Averaging the map over ω₁ gives the transient IR spectrum: the excited state decays while the product grows in." }
+};
+
+/* ---------- THE MODEL ---------- */
+// State of every peak at waiting time T: its amplitude, center, width and correlation
+function peaksAt(T) {
+  const excited = Math.exp(-T / DYNAMICS.lifetime);
+  const product = DYNAMICS.yield * (1 - excited);
+  const amount = { excited, product, bleach: excited + product };
+  const hot = Math.exp(-T / DYNAMICS.cooling), memory = Math.exp(-T / DYNAMICS.memory);
+  return PEAKS.map(p => {
+    const h = p.type === "excited" ? hot : 0;                // hot bands start broad and red-shifted
+    return { a: amount[p.type] * p.height, c: p.center - 6 * h, w: p.width * (1 + 0.5 * h), r: p.tilt * memory };
+  });
+}
+const bell = d => Math.exp(-4 * Math.LN2 * d * d);
+const slopeOf = p => p.r * p.w / EXCITATION.width;           // center line slope, dω₃/dω₁
+// Each 2D peak is a tilted Gaussian. Tilting never changes its average over ω₁.
+function signal2D(w1, w3, peaks) {
+  const d1 = (w1 - EXCITATION.center) / EXCITATION.width;
+  let s = 0;
+  for (const p of peaks) { const k = Math.sqrt(1 - p.r * p.r); s += p.a / k * bell((w3 - p.c - p.r * p.w * d1) / (p.w * k)); }
+  return s * bell(d1);
+}
+const transientIR = (w3, peaks) => peaks.reduce((s, p) => s + p.a * bell((w3 - p.c) / p.w), 0);
+
+/* ---------- DRAWING ---------- */
+const $ = id => document.getElementById(id);
+const TIME = "#0b6070", WAVE = "#8a4200", LOW = "#4b3fa8", HIGH = "#b0207a", TEXT = "#1f2a30", MUTED = "#5b6970", GRID = "#e3e9eb";
+const M = { l: 66, r: 20, t: 8, b: 46 }, TOP = 46;
+let stage = 1, u = 0, w3 = STAGES[1].start, limits = {}, frame = null;
+const T = () => STAGES[stage].time(u);
+const minus = s => String(s).replace("-", "−");
+const fmtT = t => t.toFixed(t >= 100 ? 0 : t >= 10 ? 1 : 2) + " ps";
+const range = (a, b, n) => Array.from({ length: n }, (_, i) => a + (b - a) * i / (n - 1));
+function niceTicks(a, b, n) {
+  const raw = (b - a) / n, p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map(k => k * p).find(k => k >= raw), out = [];
+  for (let k = Math.ceil(a / step - 1e-9); k * step <= b + step * 1e-9; k++) out.push(+(k * step).toPrecision(10));
+  return out;
+}
+// Peak followed in stage 1: the nearest one that is present from the start
+const followed = () => PEAKS.reduce((best, p, i) => p.type !== "product" && (best < 0 || Math.abs(p.center - w3) < Math.abs(PEAKS[best].center - w3)) ? i : best, -1);
+
+function color(f) {                                          // blue = negative, white = zero, red = positive
+  const v = Math.min(Math.abs(f), 1), k = v < 0.5 ? 0 : 1, m = v * 2 - k;
+  const s = f < 0 ? [[255,255,255],[116,169,207],[5,60,120]] : [[255,255,255],[239,138,98],[150,10,35]];
+  return s[k].map((c, i) => c + (s[k + 1][i] - c) * m);
+}
+function setup(id) {
+  const el = $(id), r = el.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  el.width = Math.round(r.width * d); el.height = Math.round(r.height * d);
+  const c = el.getContext("2d"); c.setTransform(d, 0, 0, d, 0, 0);
+  c.font = "13px system-ui, -apple-system, 'Segoe UI', sans-serif";
+  return { c, w: r.width, h: r.height };
+}
+function text(c, s, x, y, align = "center", base = "alphabetic") { c.fillStyle = TEXT; c.textAlign = align; c.textBaseline = base; c.fillText(s, x, y); }
+function sideText(c, s, y) { c.save(); c.translate(2, y); c.rotate(-Math.PI / 2); text(c, s, 0, 0, "center", "top"); c.restore(); }
+function poly(c, pts, col, width = 1, dash = []) {
+  c.beginPath(); c.setLineDash(dash); c.strokeStyle = col; c.lineWidth = width; c.lineJoin = "round";
+  pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke(); c.setLineDash([]);
+}
+const line = (c, x1, y1, x2, y2, ...rest) => poly(c, [[x1, y1], [x2, y2]], ...rest);
+function dot(c, x, y) { c.beginPath(); c.arc(x, y, 5, 0, 7); c.fillStyle = "#fff"; c.fill(); c.strokeStyle = TEXT; c.lineWidth = 2; c.stroke(); }
+function probeAxis(c, w, bottom) {                           // ω₃ runs up the side, in the map and the spectrum beside it
+  const [a, b] = STAGES[stage].probe, py = v => bottom - (v - a) / (b - a) * (bottom - TOP);
+  for (const v of niceTicks(a, b, 7)) { line(c, M.l - 4, py(v), M.l, py(v), MUTED); text(c, v, M.l - 8, py(v), "right", "middle"); }
+  sideText(c, "Vibrational, ω₃/2πc (cm⁻¹)", (TOP + bottom) / 2);
+  return py;
+}
+// Contour lines (marching squares) through a grid of values
+function contours(c, z, nx, ny, level, X, Y) {
+  c.beginPath();
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const a = z[j*nx+i] - level, b = z[j*nx+i+1] - level, d = z[(j+1)*nx+i+1] - level, e = z[(j+1)*nx+i] - level, p = [];
+    if (a > 0 !== b > 0) p.push([i + a / (a - b), j]);
+    if (b > 0 !== d > 0) p.push([i + 1, j + b / (b - d)]);
+    if (d > 0 !== e > 0) p.push([i + e / (e - d), j + 1]);
+    if (e > 0 !== a > 0) p.push([i, j + a / (a - e)]);
+    for (let k = 0; k + 1 < p.length; k += 2) { c.moveTo(X(p[k][0]), Y(p[k][1])); c.lineTo(X(p[k+1][0]), Y(p[k+1][1])); }
+  }
+  c.stroke();
+}
+
+function drawMap(peaks) {
+  const { c, w, h } = setup("map"), bottom = h - M.b, W = w - M.l - M.r, H = bottom - TOP, E = EXCITATION;
+  const [a, b] = STAGES[stage].probe, lim = limits[stage];
+  const px = v => M.l + (v - E.from) / (E.to - E.from) * W;
+  const nx = Math.max(2, Math.round(W / 3)), ny = Math.max(2, Math.round(H / 2)), z = new Float64Array(nx * ny);
+  const xs = range(E.from, E.to, nx), ys = range(b, a, ny);
+  const small = document.createElement("canvas"); small.width = nx; small.height = ny;
+  const m = small.getContext("2d"), img = m.createImageData(nx, ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i, q = color((z[k] = signal2D(xs[i], ys[j], peaks)) / lim);
+    img.data.set([q[0], q[1], q[2], 255], 4 * k);
+  }
+  m.putImageData(img, 0, 0); c.imageSmoothingEnabled = true; c.drawImage(small, M.l, TOP, W, H);
+  const X = i => M.l + i / (nx - 1) * W, Y = j => TOP + j / (ny - 1) * H;
+  c.strokeStyle = "rgba(31,42,48,.55)"; c.lineWidth = 1;
+  for (const f of [.1, .3, .5, .7, .9]) { c.setLineDash([]); contours(c, z, nx, ny, f * lim, X, Y); c.setLineDash([3, 2]); contours(c, z, nx, ny, -f * lim, X, Y); }
+  c.setLineDash([]);
+  // color key
+  const kw = Math.min(150, W * .42), kx = M.l + W - kw - 10;
+  for (let i = 0; i < kw; i++) { c.fillStyle = `rgb(${color(i / (kw - 1) * 2 - 1)})`; c.fillRect(kx + i, M.t, 1.5, 10); }
+  c.strokeStyle = MUTED; c.strokeRect(kx + .5, M.t + .5, kw, 10);
+  [-lim, 0, lim].forEach((v, i) => text(c, minus(+v.toFixed(2)), kx + i * kw / 2, M.t + 14, "center", "top"));
+  text(c, "Signal (arb.)", kx - 20, M.t + 5, "right", "middle");
+  // axes
+  c.strokeRect(M.l + .5, TOP + .5, W - 1, H - 1);
+  const py = probeAxis(c, w, bottom);
+  for (const v of niceTicks(E.from, E.to, Math.max(3, w / 120))) { line(c, px(v), bottom, px(v), bottom + 4, MUTED); text(c, v, px(v), bottom + 8, "center", "top"); }
+  text(c, "Electronic, ω₁/2πc (cm⁻¹)", M.l + W / 2, h - 2, "center", "bottom");
+  if (stage === 1) {
+    SLICES.forEach((v, i) => { line(c, px(v), TOP, px(v), bottom, "#fff", 4); line(c, px(v), TOP, px(v), bottom, [LOW, HIGH][i], 2, [[6, 4], []][i]); });
+    const p = peaks[followed()], ends = [E.center - E.width / 2, E.center + E.width / 2].map(v => [px(v), py(p.c + slopeOf(p) * (v - E.center))]);
+    poly(c, ends, "#fff", 6); poly(c, ends, WAVE, 3);
+  } else {
+    line(c, M.l, py(w3), M.l + W, py(w3), "#fff", 4); line(c, M.l, py(w3), M.l + W, py(w3), WAVE, 2, [6, 4]);
+  }
+}
+
+function plotSpectrum(o) {                                   // spectrum turned on its side: signal across, ω₃ up
+  const { c, w, h } = setup("spec"), bottom = h - M.b, R = w - M.r, [lo, hi] = o.range;
+  const px = v => M.l + (v - lo) / (hi - lo) * (R - M.l), py = probeAxis(c, w, bottom);
+  for (const v of niceTicks(lo, hi, 5)) { line(c, px(v), TOP, px(v), bottom, v === 0 ? "#97a3a8" : GRID); text(c, minus(v), px(v), bottom + 8, "center", "top"); }
+  line(c, M.l, bottom, R, bottom, MUTED); line(c, M.l, TOP, M.l, bottom, MUTED);
+  text(c, o.label, (M.l + R) / 2, h - 2, "center", "bottom");
+  line(c, M.l, py(o.at), R, py(o.at), WAVE, 1.5, [6, 4]);
+  for (const s of o.lines) poly(c, o.w3s.map((v, i) => [px(s.ys[i]), py(v)]), s.color, 2.2, s.dash || []);
+  if (o.value !== undefined) dot(c, px(o.value), py(o.at));
+}
+
+function plotTime(o) {                                       // change over waiting time, with a marker
+  const { c, w, h } = setup("side"), bottom = h - M.b, [lo, hi] = o.y;
+  const py = v => bottom - (v - lo) / (hi - lo) * (bottom - M.t);
+  for (const v of niceTicks(lo, hi, 6)) { line(c, M.l, py(v), w - M.r, py(v), v === 0 ? "#97a3a8" : GRID); text(c, minus(v), M.l - 8, py(v), "right", "middle"); }
+  const f = stage === 1 ? t => t / 5 : t => Math.log(t / 5) / Math.log(600);
+  const px = t => M.l + f(t) * (w - M.l - M.r);
+  for (const t of stage === 1 ? [0, 1, 2, 3, 4, 5] : [5, 10, 100, 1000]) { line(c, px(t), bottom, px(t), bottom + 4, MUTED); text(c, t, px(t), bottom + 8, "center", "top"); }
+  text(c, "Waiting time (ps)", (M.l + w - M.r) / 2, h - 2, "center", "bottom");
+  line(c, M.l, bottom, w - M.r, bottom, MUTED); line(c, M.l, M.t, M.l, bottom, MUTED);
+  sideText(c, o.ylabel, (M.t + bottom) / 2);
+  line(c, px(o.at), M.t, px(o.at), bottom, TIME, 1.5);
+  for (const s of o.lines) poly(c, o.xs.map((x, i) => [px(x), py(s.ys[i])]), s.color, 2.2, s.dash || []);
+  if (o.value !== undefined) dot(c, px(o.at), py(o.value));
+}
+
+function draw() {
+  const t = T(), peaks = peaksAt(t), S = STAGES[stage], xs = range(...S.probe, 300);
+  drawMap(peaks);
+  const times = range(0, 1, 160).map(S.time);
+  $("mapLabel").textContent = `2DEV spectrum at ${fmtT(t)}`;
+  if (stage === 1) {
+    const i = followed(), slope = s => 1000 * slopeOf(peaksAt(s)[i]);
+    const top = Math.max(...PEAKS.map((p, k) => p.type === "product" ? 0 : Math.abs(1000 * slopeOf(peaksAt(0.1)[k])))) * 1.1;
+    const lowest = PEAKS.some(p => p.tilt < 0) ? -top : -top * 0.04;
+    $("sideLabel").textContent = `Tilt of the ${PEAKS[i].center} cm⁻¹ peak`;
+    plotTime({ xs: times, lines: [{ ys: times.map(slope), color: WAVE }], y: [lowest, top], ylabel: "Center line slope (×10⁻³)", at: t, value: slope(t) });
+    $("specLabel").innerHTML = `Slices: <span style="color:${LOW}">${SLICES[0]} (dashed)</span>, <span style="color:${HIGH}">${SLICES[1]} cm⁻¹</span>`;
+    const y = limits[1] * bell((SLICES[0] - EXCITATION.center) / EXCITATION.width) * 1.1;
+    plotSpectrum({ w3s: xs, lines: SLICES.map((v, k) => ({ ys: xs.map(x => signal2D(v, x, peaks)), color: [LOW, HIGH][k], dash: [[6, 3], []][k] })), range: [-y, y], label: "Signal (arb.)", at: PEAKS[i].center });
+  } else {
+    const f = s => transientIR(w3, peaksAt(s)), y = limits[2] * 1.1;
+    $("sideLabel").textContent = `Transient IR at ${w3} cm⁻¹`;
+    plotTime({ xs: times, lines: [{ ys: times.map(f), color: WAVE }], y: [-y, y], ylabel: "ΔT/T (%)", at: t, value: f(t) });
+    $("specLabel").innerHTML = `<span style="color:${TIME}">Transient IR at ${fmtT(t)}</span>`;
+    plotSpectrum({ w3s: xs, lines: [{ ys: xs.map(x => transientIR(x, peaks)), color: TIME }], range: [-y, y], label: "ΔT/T (%)", at: w3, value: f(t) });
+  }
+  $("timeOut").textContent = fmtT(t); $("waveOut").textContent = `${w3} cm⁻¹`;
+  $("timeSlider").value = u; $("waveSlider").value = w3;
+  $("timeSlider").setAttribute("aria-valuetext", fmtT(t));
+}
+
+/* ---------- INTERACTION ---------- */
+function setStage(n) {
+  stage = n; u = 0; w3 = STAGES[n].start;
+  for (const k of [1, 2]) $("stage" + k).setAttribute("aria-pressed", k === n);
+  $("explain").textContent = STAGES[n].text;
+  [$("waveSlider").min, $("waveSlider").max] = STAGES[n].probe;
+  draw(); fitFrame();
+}
+function stop() { cancelAnimationFrame(frame); frame = null; $("play").textContent = "Play both stages"; }
+$("play").onclick = () => {
+  if (frame) return stop();
+  if (u >= 1) setStage(stage === 1 ? 2 : 1);
+  $("play").textContent = "Pause";
+  let last = performance.now(), hold = 0;
+  const step = now => {
+    const dt = Math.min((now - last) / 1000, 0.1); last = now;
+    if (u < 1) { u = Math.min(1, u + dt / STAGES[stage].seconds); draw(); }
+    else if (stage === 1) { hold += dt; if (hold > 1) setStage(2); }   // pause, then move on to stage 2
+    else return stop();
+    frame = requestAnimationFrame(step);
+  };
+  frame = requestAnimationFrame(step);
+};
+$("stage1").onclick = () => { stop(); setStage(1); };
+$("stage2").onclick = () => { stop(); setStage(2); };
+$("timeSlider").oninput = e => { stop(); u = +e.target.value; draw(); };
+$("waveSlider").oninput = e => { w3 = +e.target.value; draw(); };
+function onDrag(id, vertical, act) {
+  const el = $(id), go = e => { const r = el.getBoundingClientRect(); act(Math.min(1, Math.max(0, vertical ? (r.bottom - M.b - e.clientY) / (r.height - M.b - TOP) : (e.clientX - r.left - M.l) / (r.width - M.l - M.r)))); draw(); };
+  el.addEventListener("pointerdown", e => { el.setPointerCapture(e.pointerId); go(e); });
+  el.addEventListener("pointermove", e => { if (el.hasPointerCapture(e.pointerId)) go(e); });
+}
+const pickW3 = f => { const [a, b] = STAGES[stage].probe; w3 = Math.round(a + f * (b - a)); };
+onDrag("map", true, pickW3); onDrag("spec", true, pickW3);
+onDrag("side", false, f => { stop(); u = stage === 1 ? Math.max(0, (5 * f - 0.1) / 4.9) : f; });
+
+/* ---------- START ---------- */
+function fitFrame() {   // when embedded in your homepage, make the frame exactly tall enough
+  try { if (window.frameElement) window.frameElement.style.height = Math.ceil($("app").getBoundingClientRect().height) + "px"; } catch (e) {}
+}
+if (window.self !== window.top) $("app").style.padding = "8px 0";
+for (const n of [1, 2]) {                                    // one fixed color scale per stage
+  let m = 0;
+  for (const k of [0, .25, .5, .75, 1]) { const p = peaksAt(STAGES[n].time(k)); for (const x of range(...STAGES[n].probe, 601)) m = Math.max(m, Math.abs(signal2D(EXCITATION.center, x, p))); }
+  limits[n] = m || 1;
+}
+setStage(1);
+new ResizeObserver(() => { draw(); fitFrame(); }).observe($("app"));
+</script>
+</body>
+</html>
