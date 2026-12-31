@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<!--
+  INTERACTIVE TRANSIENT SPECTROSCOPY MAP
+  Works on its own, with no other files. It shows SIMULATED data until you add yours.
+
+  TO USE YOUR OWN DATA
+  1. Save it as a CSV file next to this one:
+       first row     = probe frequencies in cm-1 (the very first cell is ignored)
+       first column  = delay times
+       everything else = signal, already in the units you want shown (here, dT/T in %)
+     Example:
+       time,1500,1502,1504
+       -1.0,0.01,0.00,-0.02
+       0.5,1.20,1.35,1.51
+  2. Put its name in SETTINGS.dataFile below, and update the labels and units.
+  The CSV loads once the page is on GitHub, but not when you double-click the file
+  on your computer, because browsers block that.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transient absorption explorer</title>
+<style>
+  :root { --text:#1f2a30; --muted:#5b6970; --line:#d9e0e3; --time:#0b6070; --wave:#8a4200; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#fff; color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  #app { max-width:1000px; margin:0 auto; padding:16px; }
+  .note { margin:0 0 14px; color:var(--muted); }
+  .grid { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:18px 24px; }
+  .label { margin:0; min-height:24px; font-weight:600; }
+  .label small { font-size:13px; font-weight:400; color:var(--muted); margin-left:6px; }
+  .t { color:var(--time); } .w { color:var(--wave); }
+  canvas { display:block; width:100%; }
+  #map { height:340px; cursor:crosshair; touch-action:none; }
+  #kin { height:340px; cursor:ew-resize; touch-action:pan-y; }
+  #spec { height:230px; cursor:ew-resize; touch-action:pan-y; }
+  .controls { align-self:center; }
+  .controls label { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; margin:4px 0 14px; }
+  #timeSlider { accent-color:var(--time); } #waveSlider { accent-color:var(--wave); }
+  .signal { margin:0 0 14px; font-variant-numeric:tabular-nums; }
+  button { font:inherit; padding:7px 14px; margin:0 6px 6px 0; border:1px solid #8b989e; border-radius:4px; background:#fff; color:var(--text); cursor:pointer; }
+  button:hover { background:#edf3f4; }
+  :focus-visible { outline:2px solid var(--time); outline-offset:2px; }
+  @media (max-width:640px) { .grid { grid-template-columns:minmax(0,1fr); } #map{height:290px} #kin{height:240px} }
+</style>
+</head>
+<body>
+<div id="app">
+  <p class="note" id="note"></p>
+  <div class="grid">
+    <div>
+      <p class="label">Drag across the map</p>
+      <canvas id="map" role="img" aria-label="Map of signal against probe frequency and time delay. Use the sliders to move the selection."></canvas>
+    </div>
+    <div>
+      <p class="label w" id="kinLabel"></p>
+      <canvas id="kin" role="img" aria-label="Signal against time at the selected probe frequency"></canvas>
+    </div>
+    <div>
+      <p class="label t" id="specLabel"></p>
+      <canvas id="spec" role="img" aria-label="Spectrum at the selected time delay"></canvas>
+    </div>
+    <div class="controls">
+      <label for="timeSlider"><span>Time delay</span><b class="t" id="timeOut"></b></label>
+      <input type="range" id="timeSlider" min="0" step="1">
+      <label for="waveSlider"><span id="waveName"></span><b class="w" id="waveOut"></b></label>
+      <input type="range" id="waveSlider" min="0" step="1">
+      <p class="signal">Signal here: <b id="sigOut"></b></p>
+      <button id="play">Play in time</button><button id="pin">Pin traces</button><button id="clear" hidden>Clear pins</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- SETTINGS: the part you'll want to edit ---------- */
+const SETTINGS = {
+  dataFile: "",                   // e.g. "my-data.csv". Empty = simulated data
+  note: "Simulated transient infrared data, for illustration.",
+  xName: "ω₃/2πc", xUnit: "cm⁻¹",     // probe frequency
+  timeUnit: "ps",
+  signalName: "ΔT/T", signalUnit: "%",
+  linearUpTo: 1,                  // time axis is linear up to here, logarithmic beyond
+  startX: 1620, startTime: 1       // where the crosshair starts
+};
+
+/* ---------- SIMULATED DATA: change these to move, sharpen or add peaks ---------- */
+const RANGE = { from: 1400, to: 1700, step: 1.5 };          // x-axis, in cm⁻¹
+const PEAKS = [
+  // center and width (full width at half maximum) in cm⁻¹; height in ΔT/T %
+  // Positive = bleach, negative = new absorption
+  { center: 1655, width: 11, height:  0.50, type: "bleach"  },  // missing ground state
+  { center: 1592, width: 10, height:  0.30, type: "bleach"  },
+  { center: 1508, width:  8, height:  0.36, type: "bleach"  },
+  { center: 1621, width: 12, height: -0.42, type: "excited" },  // appears at once, then decays
+  { center: 1564, width: 13, height: -0.24, type: "excited" },
+  { center: 1441, width: 12, height: -0.18, type: "excited" },
+  { center: 1636, width: 10, height: -0.50, type: "product" },  // grows in as the excited state decays
+  { center: 1538, width: 10, height: -0.36, type: "product" },
+  { center: 1474, width:  9, height: -0.26, type: "product" }
+];
+const DYNAMICS = { lifetime: 85, cooling: 8, yield: 0.6, noise: 0.008 };   // ps, ps, fraction, %
+
+function simulate() {
+  const x = [], t = [], z = [];
+  for (let v = RANGE.from; v <= RANGE.to; v += RANGE.step) x.push(v);
+  for (let i = 0; i < 170; i++) t.push(unscale(-1 + i / 169 * (scale(3000) + 1)));
+  let seed = 7;
+  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const noise = () => Math.sqrt(-2 * Math.log(rand())) * Math.cos(2 * Math.PI * rand());
+  for (const time of t) {
+    const late = Math.max(time, 0);
+    const on = 1 / (1 + Math.exp(-time / 0.07));            // instrument response
+    const excited = on * Math.exp(-late / DYNAMICS.lifetime);
+    const product = on * DYNAMICS.yield * (1 - Math.exp(-late / DYNAMICS.lifetime));
+    const amount = { excited, product, bleach: excited + product };
+    const hot = Math.exp(-late / DYNAMICS.cooling);         // hot bands start broad and red-shifted
+    z.push(x.map(v => PEAKS.reduce((sum, p) => {
+      const isHot = p.type === "excited" ? hot : 0;
+      const d = (v - p.center + 6 * isHot) / (p.width * (1 + 0.5 * isHot));
+      return sum + amount[p.type] * p.height * Math.exp(-4 * Math.LN2 * d * d);
+    }, DYNAMICS.noise * noise())));
+  }
+  return { x, t, z };
+}
+
+/* ---------- READING A CSV ---------- */
+async function loadCSV(file) {
+  const reply = await fetch(file);
+  if (!reply.ok) throw new Error("file not found");
+  const rows = (await reply.text()).trim().split(/\r?\n/).map(r => r.split(/[,;\t]/));
+  const x = rows[0].slice(1).map(parseFloat);
+  const body = rows.slice(1).map(r => r.map(parseFloat)).filter(r => isFinite(r[0])).sort((a, b) => a[0] - b[0]);
+  if (x.length < 2 || body.length < 2 || !x.every(isFinite)) throw new Error("unexpected layout");
+  const order = x.map((_, i) => i).sort((a, b) => x[a] - x[b]);
+  return { x: order.map(i => x[i]), t: body.map(r => r[0]), z: body.map(r => order.map(i => r[i + 1] ?? NaN)) };
+}
+
+/* ---------- TIME AXIS: linear near zero, logarithmic after ---------- */
+function scale(t) { const a = Math.abs(t) / SETTINGS.linearUpTo; return Math.sign(t) * (a <= 1 ? a : 1 + Math.log10(a)); }
+function unscale(s) { const a = Math.abs(s); return Math.sign(s) * SETTINGS.linearUpTo * (a <= 1 ? a : 10 ** (a - 1)); }
+
+/* ---------- DRAWING ---------- */
+const $ = id => document.getElementById(id);
+const TIME = "#0b6070", WAVE = "#8a4200", TEXT = "#1f2a30", MUTED = "#5b6970", LINE = "#e3e9eb";
+let data, xi, ti, pins = [], limit, low, high, mapImage, timer = null;
+const M = { l: 58, r: 20, t: 8, b: 46 };                    // margins shared by map and spectrum
+
+const fmt = v => v.toFixed(Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2).replace("-", "−");
+const fmtTick = v => String(+v.toPrecision(6)).replace("-", "−");
+const fmtSig = v => String(+v.toPrecision(3)).replace("-", "−");
+const fmtX = v => String(+v.toFixed(1));
+const nearest = (list, v, f = a => a) => {
+  let best = 0;
+  list.forEach((a, i) => { if (Math.abs(f(a) - v) < Math.abs(f(list[best]) - v)) best = i; });
+  return best;
+};
+function niceTicks(a, b, n) {
+  const raw = (b - a) / n, p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map(k => k * p).find(k => k >= raw), out = [];
+  for (let k = Math.ceil(a / step - 1e-9); k * step <= b + step * 1e-9; k++) out.push(+(k * step).toPrecision(10));
+  return out;
+}
+function timeTicks() {
+  const L = SETTINGS.linearUpTo, a = data.t[0], b = data.t[data.t.length - 1], out = [0];
+  for (let v = L; v <= Math.max(b, -a) * 1.0001; v *= 10) out.push(v, -v);
+  return out.filter(v => v >= a - 1e-9 && v <= b * 1.0001);
+}
+function color(v) {                                         // blue = negative, white = zero, red = positive
+  if (!isFinite(v)) return [205, 205, 205];
+  const f = Math.min(Math.abs(v) / limit, 1);
+  const stops = v < 0 ? [[255,255,255],[116,169,207],[5,60,120]] : [[255,255,255],[239,138,98],[150,10,35]];
+  const k = f < 0.5 ? 0 : 1, u = f * 2 - k;
+  return stops[k].map((c, i) => c + (stops[k + 1][i] - c) * u);
+}
+function setup(canvas) {
+  const r = canvas.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  canvas.width = Math.round(r.width * d); canvas.height = Math.round(r.height * d);
+  const c = canvas.getContext("2d");
+  c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, r.width, r.height);
+  c.font = "13px system-ui, -apple-system, 'Segoe UI', sans-serif";
+  return { c, w: r.width, h: r.height };
+}
+function text(c, s, x, y, align = "center", base = "alphabetic", col = TEXT) {
+  c.fillStyle = col; c.textAlign = align; c.textBaseline = base; c.fillText(s, x, y);
+}
+function sideText(c, s, x, y) { c.save(); c.translate(x, y); c.rotate(-Math.PI / 2); text(c, s, 0, 0, "center", "top"); c.restore(); }
+function stroke(c, x1, y1, x2, y2, col, width = 1, dash = []) {
+  c.beginPath(); c.setLineDash(dash); c.strokeStyle = col; c.lineWidth = width; c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.setLineDash([]);
+}
+
+function geometry(w) {                                      // frequency -> pixel, shared by map and spectrum
+  const a = data.x[0], b = data.x[data.x.length - 1];
+  return { px: v => M.l + (v - a) / (b - a) * (w - M.l - M.r), inv: p => a + (p - M.l) / (w - M.l - M.r) * (b - a) };
+}
+const sRange = () => [scale(data.t[0]), scale(data.t[data.t.length - 1])];
+
+function drawMap() {
+  const { c, w, h } = setup($("map")), { px, inv } = geometry(w), [s0, s1] = sRange();
+  const top = M.t + 38, bottom = h - M.b, W = Math.round(w - M.l - M.r), H = Math.round(bottom - top);
+  const py = t => bottom - (scale(t) - s0) / (s1 - s0) * H;
+  if (!mapImage || mapImage.width !== W || mapImage.height !== H) {
+    mapImage = document.createElement("canvas"); mapImage.width = W; mapImage.height = H;
+    const m = mapImage.getContext("2d"), img = m.createImageData(W, H);
+    const cols = Array.from({ length: W }, (_, i) => nearest(data.x, inv(M.l + i + 0.5)));
+    for (let j = 0; j < H; j++) {
+      const row = data.z[nearest(data.t, s1 - (j + 0.5) / H * (s1 - s0), scale)];
+      for (let i = 0; i < W; i++) { const k = 4 * (j * W + i), q = color(row[cols[i]]); img.data[k] = q[0]; img.data[k+1] = q[1]; img.data[k+2] = q[2]; img.data[k+3] = 255; }
+    }
+    m.putImageData(img, 0, 0);
+  }
+  c.drawImage(mapImage, M.l, top, W, H);
+  c.strokeStyle = MUTED; c.lineWidth = 1; c.strokeRect(M.l + .5, top + .5, W - 1, H - 1);
+  // color key
+  const kw = Math.min(150, W * .45), kx = M.l + W - kw - 14;
+  for (let i = 0; i < kw; i++) { const q = color((i / (kw - 1) * 2 - 1) * limit); c.fillStyle = `rgb(${q})`; c.fillRect(kx + i, M.t, 1.5, 10); }
+  c.strokeRect(kx + .5, M.t + .5, kw, 10);
+  [-limit, 0, limit].forEach((v, i) => text(c, fmtSig(v), kx + i * kw / 2, M.t + 14, "center", "top"));
+  text(c, `${SETTINGS.signalName} (${SETTINGS.signalUnit})`, kx - 18, M.t + 5, "right", "middle");
+  // axes
+  for (const v of niceTicks(data.x[0], data.x[data.x.length - 1], Math.max(4, w / 90))) { stroke(c, px(v), bottom, px(v), bottom + 4, MUTED); text(c, fmtTick(v), px(v), bottom + 8, "center", "top"); }
+  for (const v of timeTicks()) { stroke(c, M.l - 4, py(v), M.l, py(v), MUTED); text(c, fmtTick(v), M.l - 8, py(v), "right", "middle"); }
+  text(c, `${SETTINGS.xName} (${SETTINGS.xUnit})`, M.l + W / 2, h - 2, "center", "bottom");
+  sideText(c, `Time delay (${SETTINGS.timeUnit})`, 0, top + H / 2);
+  // crosshair: solid = time, dashed = probe frequency
+  const X = px(data.x[xi]), Y = py(data.t[ti]);
+  stroke(c, M.l, Y, M.l + W, Y, "#fff", 4); stroke(c, X, top, X, bottom, "#fff", 4);
+  stroke(c, M.l, Y, M.l + W, Y, TIME, 2); stroke(c, X, top, X, bottom, WAVE, 2, [6, 4]);
+  c.beginPath(); c.arc(X, Y, 6, 0, 7); c.fillStyle = "#fff"; c.fill(); c.strokeStyle = TEXT; c.lineWidth = 2; c.stroke();
+}
+
+function drawLine(id, opt) {                                // used for both the spectrum and the kinetic trace
+  const { c, w, h } = setup($(id)), top = M.t, bottom = h - M.b;
+  const px = opt.px(w), py = v => bottom - (v - low) / (high - low) * (bottom - top);
+  for (const v of niceTicks(low, high, 8)) { stroke(c, M.l, py(v), w - M.r, py(v), v === 0 ? "#97a3a8" : LINE); text(c, fmtTick(v), M.l - 8, py(v), "right", "middle"); }
+  for (const v of opt.ticks(w)) { stroke(c, px(v), bottom, px(v), bottom + 4, MUTED); text(c, fmtTick(v), px(v), bottom + 8, "center", "top"); }
+  stroke(c, M.l, bottom, w - M.r, bottom, MUTED); stroke(c, M.l, top, M.l, bottom, MUTED);
+  text(c, opt.xlabel, (M.l + w - M.r) / 2, h - 2, "center", "bottom");
+  sideText(c, `${SETTINGS.signalName} (${SETTINGS.signalUnit})`, 0, (top + bottom) / 2);
+  const path = (ys, col, width, dash) => {
+    c.beginPath(); c.setLineDash(dash); c.strokeStyle = col; c.lineWidth = width; c.lineJoin = "round";
+    let pen = false;
+    ys.forEach((y, i) => { if (!isFinite(y)) { pen = false; return; } pen ? c.lineTo(px(opt.xs[i]), py(y)) : c.moveTo(px(opt.xs[i]), py(y)); pen = true; });
+    c.stroke(); c.setLineDash([]);
+  };
+  opt.pinned.forEach((ys, i) => path(ys, "#7b878c", 1.5, [[5, 3], [2, 3], [9, 3, 2, 3]][i]));
+  stroke(c, px(opt.at), top, px(opt.at), bottom, opt.markColor, 1.5, opt.markDash);
+  path(opt.ys, opt.color, 2.2, []);
+  const y = opt.ys[opt.index];
+  if (isFinite(y)) { c.beginPath(); c.arc(px(opt.at), py(y), 5, 0, 7); c.fillStyle = "#fff"; c.fill(); c.strokeStyle = TEXT; c.lineWidth = 2; c.stroke(); }
+}
+const kinPx = w => { const [a, b] = sRange(); return v => M.l + (scale(v) - a) / (b - a) * (w - M.l - M.r); };
+
+function draw() {
+  if (!data) return;
+  drawMap();
+  const trace = i => data.z.map(r => r[i]);
+  drawLine("spec", { px: w => geometry(w).px, xs: data.x, ys: data.z[ti], at: data.x[xi], index: xi, color: TIME, markColor: WAVE, markDash: [6, 4],
+    pinned: pins.map(p => data.z[p.ti]), ticks: w => niceTicks(data.x[0], data.x[data.x.length - 1], Math.max(4, w / 90)), xlabel: `${SETTINGS.xName} (${SETTINGS.xUnit})` });
+  drawLine("kin", { px: kinPx, xs: data.t, ys: trace(xi), at: data.t[ti], index: ti, color: WAVE, markColor: TIME, markDash: [],
+    pinned: pins.map(p => trace(p.xi)), ticks: timeTicks, xlabel: `Time delay (${SETTINGS.timeUnit})` });
+  const T = `${fmt(data.t[ti])} ${SETTINGS.timeUnit}`, X = `${fmtX(data.x[xi])} ${SETTINGS.xUnit}`;
+  const label = (id, s, list) => { $(id).textContent = s; if (list.length) { const e = document.createElement("small"); e.textContent = "pinned: " + list.join(", "); $(id).append(e); } };
+  label("specLabel", `Spectrum at ${T}`, pins.map(p => fmt(data.t[p.ti])));
+  label("kinLabel", `Trace at ${X}`, pins.map(p => fmtX(data.x[p.xi])));
+  $("timeOut").textContent = T; $("waveOut").textContent = X;
+  const v = data.z[ti][xi]; $("sigOut").textContent = isFinite(v) ? `${fmtSig(v)} ${SETTINGS.signalUnit}` : "no data";
+  $("timeSlider").value = ti; $("waveSlider").value = xi;
+  $("timeSlider").setAttribute("aria-valuetext", T); $("waveSlider").setAttribute("aria-valuetext", X);
+}
+
+/* ---------- INTERACTION ---------- */
+function stop() { clearInterval(timer); timer = null; $("play").textContent = "Play in time"; }
+function onDrag(id, move) {
+  const el = $(id), go = e => { const r = el.getBoundingClientRect(); move(e.clientX - r.left, e.clientY - r.top, r); draw(); };
+  el.addEventListener("pointerdown", e => { if (!data) return; stop(); el.setPointerCapture(e.pointerId); go(e); });
+  el.addEventListener("pointermove", e => { if (el.hasPointerCapture(e.pointerId)) go(e); });
+}
+const pickX = (x, r) => { xi = nearest(data.x, geometry(r.width).inv(x)); };
+onDrag("map", (x, y, r) => {
+  pickX(x, r);
+  const [a, b] = sRange(), top = M.t + 38, bottom = r.height - M.b;
+  ti = nearest(data.t, a + (bottom - y) / (bottom - top) * (b - a), scale);
+});
+onDrag("spec", (x, y, r) => pickX(x, r));
+onDrag("kin", (x, y, r) => { const [a, b] = sRange(); ti = nearest(data.t, a + (x - M.l) / (r.width - M.l - M.r) * (b - a), scale); });
+$("timeSlider").oninput = e => { stop(); ti = +e.target.value; draw(); };
+$("waveSlider").oninput = e => { xi = +e.target.value; draw(); };
+$("play").onclick = () => {
+  if (timer) return stop();
+  if (ti >= data.t.length - 1) ti = 0;
+  $("play").textContent = "Pause";
+  timer = setInterval(() => { if (ti >= data.t.length - 1) return stop(); ti++; draw(); }, Math.max(30, 7000 / data.t.length));
+};
+$("pin").onclick = () => { pins.push({ xi, ti }); if (pins.length > 3) pins.shift(); $("clear").hidden = false; draw(); };
+$("clear").onclick = () => { pins = []; $("clear").hidden = true; draw(); };
+
+/* ---------- START ---------- */
+function fitFrame() {   // when embedded in your homepage, make the frame exactly tall enough
+  try { if (window.frameElement) window.frameElement.style.height = Math.ceil($("app").getBoundingClientRect().height) + "px"; } catch (e) {}
+}
+(async () => {
+  if (window.self !== window.top) $("app").style.padding = "8px 0";   // line up with the page around it
+  $("note").textContent = SETTINGS.note; $("waveName").textContent = SETTINGS.xName;
+  let loaded;
+  try { loaded = SETTINGS.dataFile ? await loadCSV(SETTINGS.dataFile) : simulate(); }
+  catch (e) { $("note").textContent = `Couldn't load ${SETTINGS.dataFile} (${e.message}). Check the file name and layout, and view the page on your website rather than as a local file.`; document.querySelector(".grid").hidden = true; document.querySelector(".grid").style.display = "none"; fitFrame(); return; }
+  data = loaded;
+  limit = 0; low = 0; high = 0;
+  for (const r of data.z) for (const v of r) if (isFinite(v)) { limit = Math.max(limit, Math.abs(v)); low = Math.min(low, v); high = Math.max(high, v); }
+  limit = limit || 1; const pad = (high - low || 1) * .06; low -= pad; high += pad;
+  xi = nearest(data.x, SETTINGS.startX);
+  ti = nearest(data.t, scale(SETTINGS.startTime), scale);
+  $("timeSlider").max = data.t.length - 1; $("waveSlider").max = data.x.length - 1;
+  draw(); fitFrame();
+  new ResizeObserver(() => { draw(); fitFrame(); }).observe($("app"));
+})();
+</script>
+</body>
+</html>
