@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<!--
+  HOW THIS FILE WORKS
+  - Text between tags is what visitors see:  <p>This shows on the page.</p>
+  - Notes like this one are comments. Visitors don't see them on the page,
+    but anyone can read them in the page source, so keep them clean.
+  - The page has two parts:
+      <head>  settings and styling (colors, fonts, spacing)
+      <body>  the actual content. You'll mostly edit this part.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <!-- The browser tab title, and the description search engines may show -->
+  <title>Alexander B. Seys</title>
+  <meta name="description" content="Alexander B. Seys, Ph.D. student in Chemistry at Northwestern University.">
+
+<style>
+    /* COLORS: change these and the whole page updates */
+    :root {
+      --background: #ffffff;
+      --text: #1f2a30;
+      --muted: #5b6970;
+      --accent: #0b6070;   /* links */
+      --line: #d9e0e3;
+      --panel: #edf3f4;    /* photo and figure boxes */
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0 auto;
+      max-width: 820px;    /* how wide the page gets */
+      padding: 0 24px;
+      background: var(--background);
+      color: var(--text);
+      font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+      overflow-wrap: break-word;
+    }
+
+    h1, h2 { font-family: Georgia, "Times New Roman", serif; font-weight: normal; line-height: 1.2; }
+    h1 { font-size: 42px; margin: 0 0 8px; }
+    h2 { font-size: 27px; margin: 0 0 20px; }
+    h3 { font-size: 17px; margin: 0; }
+    p  { margin: 0 0 14px; }
+    a  { color: var(--accent); text-underline-offset: 3px; }
+    a:hover { text-decoration-thickness: 2px; }
+
+    /* Menu */
+    nav { display: flex; flex-wrap: wrap; gap: 6px 24px; padding: 22px 0; border-bottom: 1px solid var(--line); }
+    nav a { text-decoration: none; }
+    nav a:hover { text-decoration: underline; }
+
+    /* Intro */
+    .intro { display: flex; gap: 36px; align-items: center; padding: 52px 0; }
+    .intro > div:last-child { flex: 1; min-width: 0; }
+    .photo {
+      width: 170px; height: 200px; flex-shrink: 0; object-fit: cover;
+      background: var(--panel); color: var(--muted);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .muted { color: var(--muted); }
+
+    /* Sections */
+    section { padding: 38px 0; border-top: 1px solid var(--line); }
+    .links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; }
+
+    /* One paper, conference or degree: date on the left, details on the right */
+    .entry { display: grid; grid-template-columns: 100px 1fr; gap: 20px; margin-bottom: 26px; }
+    .entry:last-child { margin-bottom: 0; }
+    .entry p { margin: 0; }
+
+    footer { border-top: 1px solid var(--line); padding: 24px 0 48px; color: var(--muted); font-size: 15px; }
+
+    /* Changes for phones */
+    @media (max-width: 600px) {
+      h1 { font-size: 34px; }
+      .intro { flex-direction: column; align-items: flex-start; gap: 24px; padding: 36px 0; }
+      .entry { grid-template-columns: 1fr; gap: 2px; }
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- MENU: each href="#name" jumps to the section with id="name" -->
+  <nav>
+    <a href="#research">Research</a>
+    <a href="#outreach">Outreach</a>
+    <a href="#publications">Publications</a>
+    <a href="#conferences">Conferences</a>
+    <a href="#education">Education</a>
+    <a href="#contact">Contact</a>
+  </nav>
+
+  <main>
+
+    <!-- INTRO -->
+    <div class="intro">
+      <!-- To add your photo: upload photo.jpg next to this file, then replace
+           the "Your photo" line below with:
+           <img class="photo" src="photo.jpg" alt="Portrait of Alexander B. Seys">  -->
+      <img class="photo" src="seys.png" alt="Portrait of Alexander B. Seys">
+
+      <div>
+        <h1>Alexander B. Seys</h1>
+        <p class="muted">Graduate student in Chemistry, Northwestern University<br>Evanston, IL</p>
+        <p>I use mixed-frequency multidimensional spectroscopy to understand how spin-vibronic coupling works in chiral molecules and materials. I work with Dr. James Gaynor in the Gaynor Group.</p>
+      </div>
+    </div>
+
+    <!-- RESEARCH -->
+    <section id="research">
+      <h2>Research</h2>
+      <p>Chirality and electron spin have long been known to be intimately related. Electron transfer through chiral materials has been shown to spin-select electrons in a phenomenon known as "chiral-induced spin selectivity", or CISS. While CISS is well-established, its mechanism remains elusive, due to the interplay between structural, electronic, and spin degrees of freedom. My work seeks to [1] develop a good model system in which we can study how electon movement couples to its surroundings (vibronic coupling), [2] use ultrafast spectroscopy to study that interaction, and [3] extend that technique to become spin specific to directly probe spin-vibronic coupling.</p>
+      <p>I use transient infrared (tIR) spectroscopy, a technique that excites electron movement in a sample with a visble pulse (the "pump" pulse), then probes high-frequency vibrations with a mid-infrared pulse (the "probe" pulse). We extend that technique to gain resolution of excitation energy by doing two-dimensional electronic-vibrational (2D EV) spectroscopy by using two pump pulses, scanning the delay between them, and taking a Fourier transform.</p>
+    </section>
+    
+    <!-- OUTREACH -->
+    <section id="outreach">
+      <h2>Outreach</h2>
+      <p>I am a co-chair of Northwestern University Paideia, an organization that hosts weekly graduate student presentations across different departments to encourage collabration. We focus on energy-matter interactions. Our speakers are from a variety of departments, including Chemistry, Physics, Astronomy, Materials Science, and Chemical Engineering.</p>
+      <p>We also run a yearly summer seminar for midwestern graduate students studying energy-matter interactions. Talks and posters are presented by graduate students and post docs, and industry sponsors as well. Our inagural seminar was run in May 2026.</p>
+      <p>For more information, visit us at <a href="https://sites.northwestern.edu/paideia/">our website</a>.</p>
+    </section>
+
+    <!-- PUBLICATIONS
+         To add a paper, copy everything from <div class="entry"> to its
+         matching </div>, and paste it above the others (newest first). -->
+    <section id="publications">
+      <h2>Publications</h2>
+
+      <div class="entry">
+        <div class="muted">2023</div>
+        <div>
+          <h3>The microwave spectra of the conformers of n-butyl nitrate</h3>
+          <p>Susanna L. Stephens, Eléonore Antonelli, <strong>Alexander B. Seys</strong>, Ha Vinh Lam Nguyen, Stewart E. Novick, S.A. Cooke, Thomas A. Blake</p>
+          <p class="muted"><em>Journal of Molecular Spectroscopy</em></p>
+          <!-- Replace each # with a real address, such as https://doi.org/... -->
+          <p class="links"><a href="https://u-pec.hal.science/hal-04866271/file/BuNO3_HAL.pdf">Paper</a>
+          <!--<a href="#">Paper</a> <a href="#">Preprint</a> <a href="#">Code</a> -->
+          </p>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- CONFERENCES
+         For a poster PDF: make a folder called posters, upload the PDF there,
+         then change href="#" to href="posters/your-file-name.pdf"
+         Capital letters matter, and file names are easier without spaces. -->
+    <section id="conferences">
+      <h2>Conferences</h2>
+
+      <div class="entry">
+        <div class="muted">August 2026</div>
+        <div>
+          <h3>Investigating Chiral Contributions to Electronic-Vibrational Interactions</h3>
+          <p>Poster, Gordon Research Conference: Vibrational Spectroscopy</p>
+          <p class="muted">Manchester, NH</p>
+          <!-- <p class="links"><a href="#">View poster (PDF)</a></p> -->
+        </div>
+      </div>
+
+
+      <div class="entry">
+        <div class="muted">August 2025</div>
+        <div>
+          <h3>Tracking Chirality-Specific Dynamics using Electronic-Vibrational Spectroscopy</h3>
+          <p>Poster, Gordon Research Conference: Electron Spin Interactions with Chiral Molecules and Materials</p>
+          <p class="muted">Manchester, NH</p>
+          <!-- <p class="links"><a href="#">View poster (PDF)</a></p> -->
+        </div>
+      </div>
+
+      <div class="entry">
+        <div class="muted">June 2025</div>
+        <div>
+          <h3>Chiral Two-Dimensional Electronic-Vibrational Spectroscopy</h3>
+          <p>Talk, International Symposium on Molecular Spectroscopy (ISMS)</p>
+          <p class="muted">Urbana-Champaign, IL</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- EDUCATION -->
+    <section id="education">
+      <h2>Education</h2>
+
+      <div class="entry">
+        <div class="muted">2023 – now</div>
+        <div>
+          <h3>Ph.D. in Chemistry</h3>
+          <p>Northwestern University, Evanston, IL</p>
+        </div>
+      </div>
+
+      <div class="entry">
+        <div class="muted">2019 – 2023</div>
+        <div>
+          <h3>B.A. in Chemistry and Mathematics</h3>
+          <p>Wesleyan University, Middletown, CT</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONTACT: keep "mailto:" in front of your email so the link opens a new message.
+         Delete any links you don't want. -->
+    <section id="contact">
+      <h2>Contact</h2>
+      <p>Email me at <a href="mailto:alexanderseys2028@u.northwestern.edu">alexanderseys2028@u.northwestern.edu</a>.</p>
+      <p class="links">
+        <a href="CV.pdf">CV (PDF)</a>
+        <a href="https://scholar.google.com/citations?hl=en&user=9qVG8JIAAAAJ">Google Scholar</a>
+        <a href="https://orcid.org/0009-0008-3079-9884">ORCID</a>
+        <a href="https://github.com/sqrtofpi1">GitHub</a>
+        <a href="www.linkedin.com/in/seys">LinkedIn</a>
+      </p>
+    </section>
+
+  </main>
+
+  <footer>Last updated January 2027</footer>
+
+</body>
+</html>
