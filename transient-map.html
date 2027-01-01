@@ -22,9 +22,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Transient absorption explorer</title>
 <style>
-  :root { --text:#1f2a30; --muted:#5b6970; --line:#d9e0e3; --time:#0b6070; --wave:#8a4200; }
+  @import url("https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@6.0.3/index.css");
+  :root { --text:#1c1230; --muted:#5f5870; --line:#dcd6ea; --time:#5721b5; --wave:#d81b60; }
   * { box-sizing:border-box; }
-  body { margin:0; background:#fff; color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  body { margin:0; background:#fff; color:var(--text); font:14px/1.55 'JetBrains Mono Variable', ui-monospace, Menlo, Consolas, monospace; }
   #app { max-width:1000px; margin:0 auto; padding:16px; }
   .note { margin:0 0 14px; color:var(--muted); }
   .grid { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:18px 24px; }
@@ -40,8 +41,8 @@
   input[type=range] { width:100%; margin:4px 0 14px; }
   #timeSlider { accent-color:var(--time); } #waveSlider { accent-color:var(--wave); }
   .signal { margin:0 0 14px; font-variant-numeric:tabular-nums; }
-  button { font:inherit; padding:7px 14px; margin:0 6px 6px 0; border:1px solid #8b989e; border-radius:4px; background:#fff; color:var(--text); cursor:pointer; }
-  button:hover { background:#edf3f4; }
+  button { font:inherit; padding:7px 14px; margin:0 6px 6px 0; border:1px solid #948ca6; border-radius:4px; background:#fff; color:var(--text); cursor:pointer; }
+  button:hover { background:#efebf7; }
   :focus-visible { outline:2px solid var(--time); outline-offset:2px; }
   @media (max-width:640px) { .grid { grid-template-columns:minmax(0,1fr); } #map{height:290px} #kin{height:240px} }
 </style>
@@ -143,7 +144,7 @@ function unscale(s) { const a = Math.abs(s); return Math.sign(s) * SETTINGS.line
 
 /* ---------- DRAWING ---------- */
 const $ = id => document.getElementById(id);
-const TIME = "#0b6070", WAVE = "#8a4200", TEXT = "#1f2a30", MUTED = "#5b6970", LINE = "#e3e9eb";
+const TIME = "#5721b5", WAVE = "#d81b60", TEXT = "#1c1230", MUTED = "#5f5870", LINE = "#e6e2ee";
 let data, xi, ti, pins = [], limit, low, high, mapImage, timer = null;
 const M = { l: 58, r: 20, t: 8, b: 46 };                    // margins shared by map and spectrum
 
@@ -167,19 +168,20 @@ function timeTicks() {
   for (let v = L; v <= Math.max(b, -a) * 1.0001; v *= 10) out.push(v, -v);
   return out.filter(v => v >= a - 1e-9 && v <= b * 1.0001);
 }
-function color(v) {                                         // blue = negative, white = zero, red = positive
-  if (!isFinite(v)) return [205, 205, 205];
-  const f = Math.min(Math.abs(v) / limit, 1);
-  const stops = v < 0 ? [[255,255,255],[116,169,207],[5,60,120]] : [[255,255,255],[239,138,98],[150,10,35]];
-  const k = f < 0.5 ? 0 : 1, u = f * 2 - k;
-  return stops[k].map((c, i) => c + (stops[k + 1][i] - c) * u);
+// Lab colormap "jdg" from make_colors.m: purple = negative, white = zero, green = positive
+const JDG = [[51,4,94],[70,13,122],[87,33,181],[135,67,250],[134,102,189],[132,211,240],[255,255,255],
+             [255,255,255],[233,223,199],[222,215,190],[103,161,136],[84,140,105],[21,97,64],[1,64,36]];
+function jdg(f) {                                            // f runs from -1 to 1
+  const p = (Math.min(Math.max(f, -1), 1) + 1) / 2 * (JDG.length - 1), i = Math.min(Math.floor(p), JDG.length - 2);
+  return JDG[i].map((c, k) => c + (JDG[i + 1][k] - c) * (p - i));
 }
+const color = v => isFinite(v) ? jdg(v / limit) : [205, 205, 205];
 function setup(canvas) {
   const r = canvas.getBoundingClientRect(), d = window.devicePixelRatio || 1;
   canvas.width = Math.round(r.width * d); canvas.height = Math.round(r.height * d);
   const c = canvas.getContext("2d");
   c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, r.width, r.height);
-  c.font = "13px system-ui, -apple-system, 'Segoe UI', sans-serif";
+  c.font = "12px 'JetBrains Mono Variable', ui-monospace, Menlo, Consolas, monospace";
   return { c, w: r.width, h: r.height };
 }
 function text(c, s, x, y, align = "center", base = "alphabetic", col = TEXT) {
@@ -314,6 +316,7 @@ function fitFrame() {   // when embedded in your homepage, make the frame exactl
   ti = nearest(data.t, scale(SETTINGS.startTime), scale);
   $("timeSlider").max = data.t.length - 1; $("waveSlider").max = data.x.length - 1;
   draw(); fitFrame();
+  document.fonts.load("12px 'JetBrains Mono Variable'", "aω₃πΔ⁻¹−").then(() => { draw(); fitFrame(); });
   new ResizeObserver(() => { draw(); fitFrame(); }).observe($("app"));
 })();
 </script>

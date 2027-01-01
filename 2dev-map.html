@@ -18,9 +18,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>2DEV explorer</title>
 <style>
-  :root { --text:#1f2a30; --muted:#5b6970; --time:#0b6070; --wave:#8a4200; --low:#4b3fa8; --high:#b0207a; }
+  @import url("https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@6.0.3/index.css");
+  :root { --text:#1c1230; --muted:#5f5870; --time:#5721b5; --wave:#d81b60; }
   * { box-sizing:border-box; }
-  body { margin:0; background:#fff; color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  body { margin:0; background:#fff; color:var(--text); font:14px/1.55 'JetBrains Mono Variable', ui-monospace, Menlo, Consolas, monospace; }
   #app { max-width:1000px; margin:0 auto; padding:16px; }
   .note { margin:0 0 12px; color:var(--muted); }
   .stages { display:flex; flex-wrap:wrap; gap:8px; }
@@ -35,8 +36,8 @@
   .controls label { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; }
   input[type=range] { width:100%; margin:4px 0 14px; }
   #timeSlider { accent-color:var(--time); } #waveSlider { accent-color:var(--wave); }
-  button { font:inherit; padding:7px 14px; border:1px solid #8b989e; border-radius:4px; background:#fff; color:var(--text); cursor:pointer; }
-  button:hover { background:#edf3f4; }
+  button { font:inherit; padding:7px 14px; border:1px solid #948ca6; border-radius:4px; background:#fff; color:var(--text); cursor:pointer; }
+  button:hover { background:#efebf7; }
   button[aria-pressed=true] { background:var(--time); border-color:var(--time); color:#fff; }
   :focus-visible { outline:2px solid var(--time); outline-offset:2px; }
   @media (max-width:640px) { .grid { grid-template-columns:minmax(0,1fr); } #map{height:330px} #spec{height:330px} .explain{min-height:115px} }
@@ -114,7 +115,7 @@ const transientIR = (w3, peaks) => peaks.reduce((s, p) => s + p.a * bell((w3 - p
 
 /* ---------- DRAWING ---------- */
 const $ = id => document.getElementById(id);
-const TIME = "#0b6070", WAVE = "#8a4200", LOW = "#4b3fa8", HIGH = "#b0207a", TEXT = "#1f2a30", MUTED = "#5b6970", GRID = "#e3e9eb";
+const TIME = "#5721b5", WAVE = "#d81b60", LOW = "#1e88e5", HIGH = "#004d40", LOWTEXT = "#1669b8", TEXT = "#1c1230", MUTED = "#5f5870", GRID = "#e6e2ee";
 const M = { l: 66, r: 20, t: 8, b: 46 }, TOP = 46;
 let stage = 1, u = 0, w3 = STAGES[1].start, limits = {}, frame = null;
 const T = () => STAGES[stage].time(u);
@@ -130,16 +131,19 @@ function niceTicks(a, b, n) {
 // Peak followed in stage 1: the nearest one that is present from the start
 const followed = () => PEAKS.reduce((best, p, i) => p.type !== "product" && (best < 0 || Math.abs(p.center - w3) < Math.abs(PEAKS[best].center - w3)) ? i : best, -1);
 
-function color(f) {                                          // blue = negative, white = zero, red = positive
-  const v = Math.min(Math.abs(f), 1), k = v < 0.5 ? 0 : 1, m = v * 2 - k;
-  const s = f < 0 ? [[255,255,255],[116,169,207],[5,60,120]] : [[255,255,255],[239,138,98],[150,10,35]];
-  return s[k].map((c, i) => c + (s[k + 1][i] - c) * m);
+// Lab colormap "jdg" from make_colors.m: purple = negative, white = zero, green = positive
+const JDG = [[51,4,94],[70,13,122],[87,33,181],[135,67,250],[134,102,189],[132,211,240],[255,255,255],
+             [255,255,255],[233,223,199],[222,215,190],[103,161,136],[84,140,105],[21,97,64],[1,64,36]];
+function jdg(f) {                                            // f runs from -1 to 1
+  const p = (Math.min(Math.max(f, -1), 1) + 1) / 2 * (JDG.length - 1), i = Math.min(Math.floor(p), JDG.length - 2);
+  return JDG[i].map((c, k) => c + (JDG[i + 1][k] - c) * (p - i));
 }
+const color = jdg;
 function setup(id) {
   const el = $(id), r = el.getBoundingClientRect(), d = window.devicePixelRatio || 1;
   el.width = Math.round(r.width * d); el.height = Math.round(r.height * d);
   const c = el.getContext("2d"); c.setTransform(d, 0, 0, d, 0, 0);
-  c.font = "13px system-ui, -apple-system, 'Segoe UI', sans-serif";
+  c.font = "12px 'JetBrains Mono Variable', ui-monospace, Menlo, Consolas, monospace";
   return { c, w: r.width, h: r.height };
 }
 function text(c, s, x, y, align = "center", base = "alphabetic") { c.fillStyle = TEXT; c.textAlign = align; c.textBaseline = base; c.fillText(s, x, y); }
@@ -210,7 +214,7 @@ function drawMap(peaks) {
 function plotSpectrum(o) {                                   // spectrum turned on its side: signal across, ω₃ up
   const { c, w, h } = setup("spec"), bottom = h - M.b, R = w - M.r, [lo, hi] = o.range;
   const px = v => M.l + (v - lo) / (hi - lo) * (R - M.l), py = probeAxis(c, w, bottom);
-  for (const v of niceTicks(lo, hi, 5)) { line(c, px(v), TOP, px(v), bottom, v === 0 ? "#97a3a8" : GRID); text(c, minus(v), px(v), bottom + 8, "center", "top"); }
+  for (const v of niceTicks(lo, hi, 6)) { line(c, px(v), TOP, px(v), bottom, v === 0 ? "#97a3a8" : GRID); text(c, minus(v), px(v), bottom + 8, "center", "top"); }
   line(c, M.l, bottom, R, bottom, MUTED); line(c, M.l, TOP, M.l, bottom, MUTED);
   text(c, o.label, (M.l + R) / 2, h - 2, "center", "bottom");
   line(c, M.l, py(o.at), R, py(o.at), WAVE, 1.5, [6, 4]);
@@ -244,7 +248,7 @@ function draw() {
     const lowest = PEAKS.some(p => p.tilt < 0) ? -top : -top * 0.04;
     $("sideLabel").textContent = `Tilt of the ${PEAKS[i].center} cm⁻¹ peak`;
     plotTime({ xs: times, lines: [{ ys: times.map(slope), color: WAVE }], y: [lowest, top], ylabel: "Center line slope (×10⁻³)", at: t, value: slope(t) });
-    $("specLabel").innerHTML = `Slices: <span style="color:${LOW}">${SLICES[0]} (dashed)</span>, <span style="color:${HIGH}">${SLICES[1]} cm⁻¹</span>`;
+    $("specLabel").innerHTML = `Slices: <span style="color:${LOWTEXT}">${SLICES[0]} (dashed)</span>, <span style="color:${HIGH}">${SLICES[1]} cm⁻¹</span>`;
     const y = limits[1] * bell((SLICES[0] - EXCITATION.center) / EXCITATION.width) * 1.1;
     plotSpectrum({ w3s: xs, lines: SLICES.map((v, k) => ({ ys: xs.map(x => signal2D(v, x, peaks)), color: [LOW, HIGH][k], dash: [[6, 3], []][k] })), range: [-y, y], label: "Signal (arb.)", at: PEAKS[i].center });
   } else {
@@ -306,6 +310,7 @@ for (const n of [1, 2]) {                                    // one fixed color 
   limits[n] = m || 1;
 }
 setStage(1);
+document.fonts.load("12px 'JetBrains Mono Variable'", "aω₃πΔ⁻¹−").then(() => { draw(); fitFrame(); });
 new ResizeObserver(() => { draw(); fitFrame(); }).observe($("app"));
 </script>
 </body>

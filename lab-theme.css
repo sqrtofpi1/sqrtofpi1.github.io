@@ -1,0 +1,32 @@
+@import url("https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@6.0.3/index.css");
+/* LAB THEME: colors from the "jdg" colormap, with a monospaced font.
+   Add this line to each page, after sidebar.css and just before </head>:
+     <link rel="stylesheet" href="lab-theme.css">
+   To undo it, delete that line. */
+
+:root {
+  --background: #ffffff;
+  --text: #1c1230;
+  --muted: #5f5870;
+  --accent: #5721b5;     /* links: jdg purple */
+  --heading: #156140;    /* section headings: jdg green */
+  --name: #33045e;       /* your name: jdg dark purple */
+  --line: #dcd6ea;
+  --panel: #efebf7;
+}
+
+body { font-family: 'JetBrains Mono Variable', ui-monospace, Menlo, Consolas, monospace; font-size: 15px; line-height: 1.65; }
+h1, h2, h3 { font-family: inherit; letter-spacing: -0.02em; }
+h1 { color: var(--name); font-weight: 700; font-size: 34px; }
+h2 { color: var(--heading); font-weight: 700; font-size: 22px; }
+h3 { font-size: 15px; letter-spacing: 0; }
+.intro h1 { font-size: 26px; }
+.intro { font-size: 14px; }
+footer { font-size: 13px; }
+
+/* The jdg colormap across the top of the window */
+body::before {
+  content: ""; position: fixed; top: 0; left: 0; right: 0; height: 8px; z-index: 20;
+  background: linear-gradient(90deg, #33045e, #460d7a, #5721b5, #8743fa, #8666bd, #84d3f0, #ffffff, #ffffff, #e9dfc7, #ded7be, #67a188, #548c69, #156140, #014024);
+}
+nav { padding-top: 28px; }
