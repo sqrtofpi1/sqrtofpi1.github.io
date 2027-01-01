@@ -1,0 +1,44 @@
+/* SIDEBAR LAYOUT
+   Keeps your photo and intro in place on the left while the page scrolls.
+   To use it, add this line to each page, just before </head>:
+     <link rel="stylesheet" href="sidebar.css">
+   To undo it, delete that line. */
+
+@media (min-width: 800px) {
+  body { max-width: 1120px; }               /* overall page width */
+
+  /* Menu stays at the top */
+  nav { position: sticky; top: 0; z-index: 10; background: var(--background); }
+  section { scroll-margin-top: 56px; }      /* stops the menu covering headings you jump to */
+
+  /* Two columns: sidebar on the left, everything else on the right */
+  main:has(> .intro) {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);   /* 220px = sidebar width */
+    column-gap: 56px;
+  }
+  main:has(> .intro) > * { grid-column: 2; }
+  main > .intro {
+    grid-column: 1;
+    grid-row: 1 / span 60;
+    align-self: start;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 20px;
+    padding: 38px 0;
+    font-size: 15px;
+  }
+  main > .intro + * { border-top: 0; }
+  main > .page-intro { padding: 38px 0; }
+
+  .intro .photo { width: 100%; height: 250px; }    /* photo size */
+  .intro h1 { font-size: 30px; }
+  .intro p:last-child { margin-bottom: 0; }
+  .intro .links { flex-direction: column; }
+}
+
+/* Hold the sidebar still. If it's taller than the window, it scrolls by itself. */
+@media (min-width: 800px) and (min-height: 480px) {
+  main > .intro { position: sticky; top: 72px; max-height: calc(100vh - 72px); overflow-y: auto; }
+  main > .intro > div:last-child { flex: none; }
+}
